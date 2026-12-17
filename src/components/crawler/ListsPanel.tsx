@@ -651,10 +651,10 @@ export function ListsPanel({
           <div className="flex items-center gap-3">
             <Button
               onClick={() => void handleSaveList()}
-              disabled={addBusy || (!addText.trim() && !addFile)}
+              disabled={addBusy || (importStats?.urls ?? 0) === 0}
             >
-              {addBusy ? <Loader2 className="h-4 w-4 mr-1.5 motion-safe:animate-spin" /> : <Upload className="h-4 w-4 mr-1.5" />}
-              Save list
+              {addBusy ? <Loader2 className="h-4 w-4 mr-1.5 motion-safe:animate-spin" /> : <Database className="h-4 w-4 mr-1.5" />}
+              Save dataset locally
             </Button>
           </div>
 
