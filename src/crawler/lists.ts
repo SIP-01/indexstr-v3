@@ -29,6 +29,8 @@ export interface LinkList {
   createdAt: number;
   updatedAt: number;
   source: 'paste' | 'file';
+  /** Original manifest filename; the file contents are never stored. */
+  fileName?: string;
   /** Optional normalized dataset-level SIP-01 topic tags. */
   topics?: string[];
   /** When set, jobs from this list are indexed with these capability tags. */
@@ -113,6 +115,7 @@ export async function saveList(input: {
   name: string;
   urls: string[];
   source: 'paste' | 'file';
+  fileName?: string;
   role?: string;
   proto?: string;
   topics?: string[];
@@ -126,6 +129,7 @@ export async function saveList(input: {
     createdAt: now,
     updatedAt: now,
     source: input.source,
+    ...(input.fileName ? { fileName: input.fileName.slice(0, 160) } : {}),
     ...(input.role ? { role: input.role } : {}),
     ...(input.proto ? { proto: input.proto } : {}),
     ...(input.topics?.length ? { topics: normalizeTopicTags(input.topics) } : {}),
@@ -210,57 +214,56 @@ export function parseUrlList(text: string): {
   duplicates: number;
   truncated: boolean;
 } {
-  const seen = new Set<string>();
-  const urls: string[] = [];
-  let invalid = 0;
-  let duplicates = 0;
+  const candidates: string[] = [...(text.match(URL_RE) ?? [])];
 
-  const add = (raw: string): void => {
-    const cleaned = raw
-      .trim()
-      .replace(/^[(<[]+/, '')
-      .replace(/[.,;:!?)\]}>'"`]+$/g, '');
-    if (!cleaned) return;
-    const normalized = normalizeIndexUrl(cleaned);
-    if (!normalized) {
-      invalid++;
-      return;
-    }
-    if (!seen.has(normalized)) {
-      seen.add(normalized);
-      urls.push(normalized);
-    } else {
-      duplicates++;
-    }
-  };
-
+  // Also accept bare domains in dedicated lines and delimited spreadsheet cells.
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
-
-    const matches = trimmed.match(URL_RE);
-    if (matches && matches.length > 0) {
-      for (const match of matches) add(match);
-      continue;
+    const cells = trimmed.split(/[,;\t]/);
+    for (const cell of cells) {
+      let candidate = cell.trim().replace(/^["']|["']$/g, '');
+      const markdown = candidate.match(/^\[[^\]]+\]\(([^)]+)\)$/);
+      if (markdown?.[1]) candidate = markdown[1];
+      candidate = candidate.replace(/[.,;:!?)\]}>'"\`]+$/g, '');
+      if (BARE_HOST_RE.test(candidate)) candidates.push('https://' + candidate);
     }
-
-    // Bare host / host+path (no scheme) — common in hand-written lists.
-    if (!trimmed.includes(' ') && BARE_HOST_RE.test(trimmed)) {
-      add(`https://${trimmed}`);
-    } else if (!trimmed.includes(' ') && trimmed.includes('.')) {
-      // Looks like it was meant to be a URL but failed the shape check.
-      invalid++;
-    }
-    // Anything else is prose/comment — ignored silently.
   }
 
-  const truncated = urls.length > MAX_LIST_URLS;
-  return {
-    urls: truncated ? urls.slice(0, MAX_LIST_URLS) : urls,
-    invalid,
-    duplicates,
-    truncated,
-  };
+  const urls: string[] = [];
+  const seen = new Set<string>();
+  let invalid = 0;
+  let duplicates = 0;
+  let truncated = false;
+
+  for (const raw of candidates) {
+    const candidate = raw.trim().replace(/[.,;:!?)\]}>'"\`]+$/g, '');
+    const normalized = normalizeIndexUrl(candidate);
+    if (!normalized) {
+      if (/^https?:\/\//i.test(candidate)) invalid++;
+      continue;
+    }
+    if (seen.has(normalized)) {
+      duplicates++;
+      continue;
+    }
+    if (urls.length >= MAX_LIST_URLS) {
+      truncated = true;
+      break;
+    }
+    seen.add(normalized);
+    urls.push(normalized);
+  }
+
+  // Preserve a useful invalid counter for URL-shaped garbage such as "..." .
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.includes(' ')) continue;
+    if (trimmed.includes('.') && !BARE_HOST_RE.test(trimmed) && !URL_RE.test(trimmed)) invalid++;
+    URL_RE.lastIndex = 0;
+  }
+
+  return { urls, invalid, duplicates, truncated };
 }
 
 /** Read an uploaded list file (size-capped) as text. */
