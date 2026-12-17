@@ -16,7 +16,6 @@ import {
   FileText,
   Globe,
   KeyRound,
-  Link2,
   Loader2,
   Play,
   Plus,
