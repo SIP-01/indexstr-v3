@@ -44,6 +44,14 @@ describe('parseUrlList', () => {
     ]);
   });
 
+  it('extracts bare domains from CSV and TSV cells', () => {
+    const parsed = parseUrlList('name,url\\nOne,example.com/docs\\nTwo\\twww.other.example.org/path');
+    expect(parsed.urls).toEqual([
+      'https://example.com/docs',
+      'https://www.other.example.org/path',
+    ]);
+  });
+
   it('prepends https:// to bare hosts', () => {
     const parsed = parseUrlList('example.com/wiki/Nostr\nsub.domain.example.org');
     expect(parsed.urls).toEqual(['https://example.com/wiki/Nostr', 'https://sub.domain.example.org/']);
