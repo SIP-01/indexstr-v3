@@ -143,6 +143,7 @@ export function ListsPanel({
 
   /* ---- Lists state ---- */
   const [lists, setLists] = useState<LinkList[]>([]);
+  const [loadingLists, setLoadingLists] = useState(true);
   const [followLinks, setFollowLinks] = useState(false);
   const [indexing, setIndexing] = useState<Record<string, { done: number; total: number }>>({});
   const [indexStatus, setIndexStatus] = useState<Status | null>(null);
@@ -176,18 +177,32 @@ export function ListsPanel({
   }, []);
 
   useEffect(() => {
-    const load = async () => {
-      setLists(await loadLists());
-      setListings(await loadListings());
-    };
-    void load();
+    let cancelled = false;
+    void Promise.all([loadLists(), loadListings()])
+      .then(([savedLists, savedListings]) => {
+        if (cancelled) return;
+        setLists(savedLists);
+        setListings(savedListings);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setListingStatus({
+            kind: 'err',
+            text: error instanceof Error ? error.message : 'Could not load local datasets.',
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingLists(false);
+      });
+    return () => { cancelled = true; };
   }, []);
 
   /* ------------------------------------------------------------------ */
   /* Add links                                                           */
   /* ------------------------------------------------------------------ */
 
-  const textPreview = addText.trim() && !addFile ? parseUrlList(addText) : null;
+  const textPreview = useMemo(() => addText.trim() && !addFile ? parseUrlList(addText) : null, [addText, addFile]);
   const importStats = addFileParsed ?? (textPreview ? {
     urls: textPreview.urls.length,
     invalid: textPreview.invalid,
@@ -246,7 +261,12 @@ export function ListsPanel({
     setAddStatus(null);
     setAddFile(file);
     setAddFileParsed(null);
-    if (!file) return;
+    if (!file) {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      return;
+    }
+    setAddText('');
+    setAddName((current) => current.trim() ? current : file.name.replace(/\.[^.]+$/, '').slice(0, 80));
     try {
       const text = await readListFile(file);
       const parsed = parseUrlList(text);
@@ -278,7 +298,7 @@ export function ListsPanel({
         setAddStatus({ kind: 'err', text: 'No usable URLs found — paste links or pick a file first.' });
         return;
       }
-      const list = await saveList({ name: addName, urls: parsed.urls, source, topics: addTopics });
+      const list = await saveList({ name: addName, urls: parsed.urls, source, fileName: addFile?.name, topics: addTopics });
       setAddName('');
       setAddText('');
       setAddFile(null);
@@ -649,6 +669,7 @@ export function ListsPanel({
           <CardTitle className="text-lg flex items-center gap-2">
             <Globe className="h-4 w-4 text-primary" />
             Your indexing library
+            <Badge variant="secondary">{lists.length} dataset{lists.length === 1 ? '' : 's'}</Badge>
           </CardTitle>
           <CardDescription>
             Saved datasets stay in this browser. Filter by topic, sort by size or date, then queue one for indexing.
@@ -681,10 +702,14 @@ export function ListsPanel({
             </div>
           </div>
 
-          {lists.length === 0 ? (
-            <div className="py-8 text-center text-muted-foreground">
-              <Link2 className="h-10 w-10 mx-auto mb-3 opacity-20" />
-              <p className="text-sm">No lists yet.</p>
+          {loadingLists ? (
+            <div className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 motion-safe:animate-spin" /> Loading local datasets…
+            </div>
+          ) : visibleLists.length === 0 ? (
+            <div className="py-10 text-center text-muted-foreground">
+              <Globe className="h-10 w-10 mx-auto mb-3 opacity-20" />
+              <p className="text-sm font-medium">{lists.length === 0 ? 'Your library is empty' : 'No datasets match this topic'}</p>
               <p className="text-xs mt-1">Import a URL dataset above. Your lists stay on this device.</p>
             </div>
           ) : (
@@ -701,7 +726,7 @@ export function ListsPanel({
                             {list.urls.length.toLocaleString()} URLs
                           </Badge>
                           <Badge variant="secondary" className="text-xs">
-                            {list.source === 'file' ? 'uploaded' : 'pasted'}
+                            {list.fileName ?? (list.source === 'file' ? 'uploaded' : 'pasted')}
                           </Badge>
                           {list.role && (
                             <Badge variant="outline" className="text-xs border-primary/40 text-primary">
