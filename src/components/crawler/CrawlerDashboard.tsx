@@ -23,6 +23,7 @@ import {
   Rss,
   Map,
   Link2,
+  Upload,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -409,11 +410,11 @@ export function CrawlerDashboard() {
       </div>
 
       {/* Tabs for Lists / Seed / History / Settings */}
-      <Tabs defaultValue="lists" className="w-full">
-        <TabsList className="grid w-full grid-cols-4">
-          <TabsTrigger value="lists">
-            <Link2 className="h-4 w-4 mr-1 hidden sm:inline" />
-            Lists
+      <Tabs defaultValue="import" className="w-full">
+        <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4">
+          <TabsTrigger value="import">
+            <Upload className="h-4 w-4 mr-1 hidden sm:inline" />
+            Import &amp; Index
           </TabsTrigger>
           <TabsTrigger value="seed">Seed URLs</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
@@ -423,8 +424,8 @@ export function CrawlerDashboard() {
           </TabsTrigger>
         </TabsList>
 
-        {/* Lists Tab — bring-your-own link lists + service submissions */}
-        <TabsContent value="lists">
+        {/* Import & Index — personal datasets first; service submissions remain available below. */}
+        <TabsContent value="import">
           <ListsPanel
             ready={initialized}
             isRunning={isRunning}
