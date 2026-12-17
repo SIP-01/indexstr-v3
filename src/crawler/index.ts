@@ -44,6 +44,7 @@ export type { CrawlerStats, CrawlJob, CrawledRecord, PersistedStats } from './in
 export type { CrawlerEvent } from './internal/engine';
 export type { RelayHealth } from './internal/publisher';
 export type { RelayCapabilities } from './internal/modules/relayprobe';
+export { TOPIC_VOCABULARY } from './internal/modules/enrich';
 
 // Heartbeat READ seam: the wire shape of kind 16919 is owned here, so apps
 // rendering a network view never mirror the parsing logic locally.
@@ -143,11 +144,11 @@ export interface CrawlerNode {
   stop(): Promise<void>;
   /** Seed URLs through the admission path. Manual seeds self-expand
    *  (followLinks default true); user link lists pass `followLinks: false` —
-   *  the list IS the crawl plan. `role`/`proto` (spec v1.3 §9.2) tag every
-   *  observation of these URLs (service submissions). */
+   *  the list IS the crawl plan. `role`/`proto` (spec v1.3 §9.2) tag
+   *  service submissions; `topics` add dataset-level SIP-01 `t` tags. */
   seed(
     urls: string[],
-    opts?: { priority?: number; followLinks?: boolean; role?: string; proto?: string },
+    opts?: { priority?: number; followLinks?: boolean; role?: string; proto?: string; topics?: string[] },
   ): Promise<{ admitted: number; rejected: number }>;
   /** Synchronous stats snapshot (session-scoped until start() rehydrates
    *  the persisted counts). */
