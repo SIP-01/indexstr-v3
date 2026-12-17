@@ -9,6 +9,7 @@ import {
   loadLists,
   markListingWithdrawn,
   parseUrlList,
+  normalizeTopicTags,
   saveList,
   saveListing,
 } from './lists';
@@ -132,5 +133,31 @@ describe('listings store', () => {
     await markListingWithdrawn('echo');
     listings = await loadListings();
     expect(listings.find((l) => l.d === 'echo')?.status).toBe('withdrawn');
+  });
+});
+
+
+describe('dataset topic tags', () => {
+  it('normalizes, deduplicates and caps manual topics at eight', () => {
+    expect(normalizeTopicTags([' Nostr ', 'Open Source', 'nostr', 'INVALID/TAG'])).toEqual([
+      'nostr',
+      'open-source',
+    ]);
+    expect(normalizeTopicTags(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'])).toHaveLength(8);
+  });
+
+  it('persists normalized dataset topics with a saved list', async () => {
+    const list = await saveList({
+      name: 'SIP ecosystem',
+      urls: ['https://one.example.com/'],
+      source: 'file',
+      topics: ['Nostr', 'Open Source', 'nostr'],
+    });
+
+    expect(list.topics).toEqual(['nostr', 'open-source']);
+    expect((await loadLists()).find((item) => item.id === list.id)?.topics).toEqual([
+      'nostr',
+      'open-source',
+    ]);
   });
 });
