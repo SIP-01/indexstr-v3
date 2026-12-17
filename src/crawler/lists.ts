@@ -189,7 +189,7 @@ const BARE_HOST_RE =
 export function normalizeTopicTags(values: readonly string[]): string[] {
   const topics: string[] = [];
   for (const value of values) {
-    const topic = value.toLowerCase().trim().replace(/\\s+/g, '-');
+    const topic = value.toLowerCase().trim().replace(/\s+/g, '-');
     if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(topic) || topics.includes(topic)) continue;
     topics.push(topic);
     if (topics.length === 8) break;
