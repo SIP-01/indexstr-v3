@@ -45,7 +45,7 @@ describe('parseUrlList', () => {
   });
 
   it('extracts bare domains from CSV and TSV cells', () => {
-    const parsed = parseUrlList('name,url\\nOne,example.com/docs\\nTwo\\twww.other.example.org/path');
+    const parsed = parseUrlList('name,url\nOne,example.com/docs\nTwo\twww.other.example.org/path');
     expect(parsed.urls).toEqual([
       'https://example.com/docs',
       'https://www.other.example.org/path',
