@@ -187,6 +187,105 @@
   --sidebar-ring: hsl(142 71% 48%);
 }
 
+
+/*
+ * Responsive typography baseline.
+ * Keep type fluid within a narrow, readable range: avoids oversized headings
+ * on compact phones while respecting user/browser text scaling.
+ */
+:root {
+  font-size: 100%;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --type-body: clamp(0.9375rem, 0.9rem + 0.12vw, 1rem);
+  --type-small: clamp(0.8125rem, 0.78rem + 0.08vw, 0.875rem);
+  --type-label: clamp(0.75rem, 0.72rem + 0.06vw, 0.8125rem);
+  --type-h1: clamp(1.5rem, 1.25rem + 1.15vw, 2rem);
+  --type-h2: clamp(1.25rem, 1.12rem + 0.65vw, 1.625rem);
+  --type-h3: clamp(1.0625rem, 1rem + 0.3vw, 1.25rem);
+}
+
+html {
+  font-size: 100%;
+  min-width: 320px;
+  overflow-wrap: break-word;
+}
+
+body {
+  font-size: var(--type-body);
+  line-height: 1.55;
+  min-width: 320px;
+  overflow-wrap: anywhere;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+:where(h1, .text-4xl, .text-5xl, .text-6xl) {
+  font-size: var(--type-h1);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+:where(h2, .text-3xl) {
+  font-size: var(--type-h2);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+:where(h3, .text-2xl) {
+  font-size: var(--type-h3);
+  line-height: 1.3;
+}
+
+:where(.text-xs) {
+  font-size: var(--type-label);
+  line-height: 1.4;
+}
+
+:where(.text-sm) {
+  font-size: var(--type-small);
+  line-height: 1.5;
+}
+
+/* Phone layouts: prevent control labels and dashboard headings from crowding. */
+@media (max-width: 640px) {
+  body {
+    line-height: 1.5;
+  }
+
+  :where(h1, .text-4xl, .text-5xl, .text-6xl) {
+    letter-spacing: -0.02em;
+  }
+
+  :where(button, [role="tab"], label) {
+    line-height: 1.35;
+  }
+
+  :where(.font-mono) {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+}
+
+/* Honour the user's explicit accessibility preference for larger text. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}
+
 @layer base {
   *,
   ::after,
