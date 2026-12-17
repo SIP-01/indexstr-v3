@@ -232,6 +232,17 @@ describe('engine queue admission (audit finding #1)', () => {
     expect(job?.priority).toBe(0.9);
   });
 
+  it('seed preserves dataset topic tags on queued jobs', async () => {
+    const { engine, storage } = makeHarness();
+    await engine.seed(['https://engine-test-example.com/tagged'], {
+      priority: 0.9,
+      followLinks: false,
+      topics: ['nostr', 'privacy'],
+    });
+    const job = await storage.nextJob();
+    expect(job?.topics).toEqual(['nostr', 'privacy']);
+  });
+
   it('seed role/proto tags the queued job (service submissions)', async () => {
     const { engine, storage } = makeHarness();
     await engine.seed(['https://engine-test-example.com/service'], {
