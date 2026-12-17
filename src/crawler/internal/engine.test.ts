@@ -119,6 +119,7 @@ interface EngineInternals {
   ): Promise<void>;
   running: boolean;
   intake: { sybilGuard: { allow(pubkey: string): boolean } } | null;
+  publishObservation(job: CrawlJob, parsed: ParsedPage, topics: string[], docType?: string): Promise<void>;
 }
 const internals = (engine: Engine): EngineInternals => engine as unknown as EngineInternals;
 
@@ -241,6 +242,35 @@ describe('engine queue admission (audit finding #1)', () => {
     });
     const job = await storage.nextJob();
     expect(job?.topics).toEqual(['nostr', 'privacy']);
+  });
+
+  it('publishes dataset tags alongside deterministic page topics', async () => {
+    const { engine, published } = makeHarness();
+    const parsed: ParsedPage = {
+      title: 'Tagged page',
+      description: '',
+      feeds: [],
+      canonical: '',
+      keywords: [],
+      text: '',
+      language: 'en',
+      links: [],
+      wordCount: 0,
+      jsonLdTypes: [],
+      headings: [],
+    };
+
+    await internals(engine).publishObservation(
+      { ...makeJob('https://engine-test-example.com/tagged'), topics: ['nostr', 'privacy'] },
+      parsed,
+      ['privacy', 'bitcoin', 'opensource'],
+      'page',
+    );
+
+    const topicTags = published[0]?.tags
+      .filter(([name]) => name === 't')
+      .map(([, value]) => value);
+    expect(topicTags).toEqual(['nostr', 'privacy', 'bitcoin', 'opensource']);
   });
 
   it('seed role/proto tags the queued job (service submissions)', async () => {
