@@ -7,7 +7,8 @@
  * indexes the service's pages with role/proto tags so agents can find it.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { DragEvent, KeyboardEvent } from 'react';
 import {
   AlertTriangle,
   Ban,
@@ -18,7 +19,10 @@ import {
   Link2,
   Loader2,
   Play,
+  Plus,
   Rocket,
+  Search,
+  Tags,
   Send,
   Trash2,
   Upload,
@@ -68,6 +72,7 @@ import {
   loadLists,
   markListingWithdrawn,
   parseUrlList,
+  normalizeTopicTags,
   readListFile,
   saveList,
   saveListing,
@@ -75,6 +80,7 @@ import {
   type PublishedListing,
 } from '@/crawler/lists';
 import { cn } from '@/lib/utils';
+import { TOPIC_VOCABULARY } from '@sip01/crawler-core';
 
 interface Status {
   kind: 'ok' | 'warn' | 'err';
@@ -103,7 +109,7 @@ export interface ListsPanelProps {
   onStart: () => void;
   onIndexList: (
     urls: string[],
-    opts: { role?: string; proto?: string; followLinks?: boolean },
+    opts: { role?: string; proto?: string; followLinks?: boolean; topics?: string[] },
     onProgress?: (done: number, total: number) => void,
   ) => Promise<{ added: number; refused: number }>;
   onListsChanged: () => void;
@@ -126,7 +132,11 @@ export function ListsPanel({
   const [addName, setAddName] = useState('');
   const [addText, setAddText] = useState('');
   const [addFile, setAddFile] = useState<File | null>(null);
-  const [addFileParsed, setAddFileParsed] = useState<{ urls: number; invalid: number } | null>(null);
+  const [addFileParsed, setAddFileParsed] = useState<{ urls: number; invalid: number; duplicates: number; truncated: boolean; preview: string[] } | null>(null);
+  const [addTopics, setAddTopics] = useState<string[]>([]);
+  const [topicSearch, setTopicSearch] = useState('');
+  const [customTopic, setCustomTopic] = useState('');
+  const [isDragging, setIsDragging] = useState(false);
   const [addStatus, setAddStatus] = useState<Status | null>(null);
   const [addBusy, setAddBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -136,6 +146,8 @@ export function ListsPanel({
   const [followLinks, setFollowLinks] = useState(false);
   const [indexing, setIndexing] = useState<Record<string, { done: number; total: number }>>({});
   const [indexStatus, setIndexStatus] = useState<Status | null>(null);
+  const [listTopicFilter, setListTopicFilter] = useState('all');
+  const [listSortMode, setListSortMode] = useState<'newest' | 'largest' | 'name'>('newest');
 
   /* ---- Service form state ---- */
   const [svcName, setSvcName] = useState('');
@@ -175,7 +187,60 @@ export function ListsPanel({
   /* Add links                                                           */
   /* ------------------------------------------------------------------ */
 
-  const textPreview = addFile ? null : parseUrlList(addText);
+  const textPreview = addText.trim() && !addFile ? parseUrlList(addText) : null;
+  const importStats = addFileParsed ?? (textPreview ? {
+    urls: textPreview.urls.length,
+    invalid: textPreview.invalid,
+    duplicates: textPreview.duplicates,
+    truncated: textPreview.truncated,
+    preview: textPreview.urls.slice(0, 5),
+  } : null);
+  const topicSuggestions = useMemo(() => {
+    const query = topicSearch.trim().toLowerCase();
+    return TOPIC_VOCABULARY
+      .filter((topic) => !addTopics.includes(topic) && (!query || topic.includes(query)))
+      .slice(0, 16);
+  }, [topicSearch, addTopics]);
+  const availableTopicFilters = useMemo(
+    () => [...new Set(lists.flatMap((list) => list.topics ?? []))].sort(),
+    [lists],
+  );
+  const visibleLists = useMemo(() => {
+    const filtered = lists.filter((list) =>
+      listTopicFilter === 'all' || (list.topics ?? []).includes(listTopicFilter),
+    );
+    return filtered.sort((a, b) => {
+      if (listSortMode === 'largest') return b.urls.length - a.urls.length;
+      if (listSortMode === 'name') return a.name.localeCompare(b.name);
+      return b.createdAt - a.createdAt;
+    });
+  }, [lists, listTopicFilter, listSortMode]);
+
+  const addTopic = (value: string) => {
+    const normalized = normalizeTopicTags([...addTopics, value]);
+    if (normalized.length === addTopics.length) {
+      setAddStatus({
+        kind: 'warn',
+        text: addTopics.length >= 8
+          ? 'SIP-01 observations support at most eight dataset topic tags.'
+          : 'That topic is invalid or already selected.',
+      });
+      return;
+    }
+    setAddTopics(normalized);
+    setTopicSearch('');
+    setAddStatus(null);
+  };
+
+  const handleCustomTopicKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter' && event.key !== ',') return;
+    event.preventDefault();
+    const values = customTopic.split(',').map((value) => value.trim()).filter(Boolean);
+    let next = addTopics;
+    for (const value of values) next = normalizeTopicTags([...next, value]);
+    setAddTopics(next);
+    setCustomTopic('');
+  };
 
   const handleFilePick = async (file: File | null) => {
     setAddStatus(null);
@@ -185,11 +250,17 @@ export function ListsPanel({
     try {
       const text = await readListFile(file);
       const parsed = parseUrlList(text);
-      setAddFileParsed({ urls: parsed.urls.length, invalid: parsed.invalid });
+      setAddFileParsed({ urls: parsed.urls.length, invalid: parsed.invalid, duplicates: parsed.duplicates, truncated: parsed.truncated, preview: parsed.urls.slice(0, 5) });
     } catch (error) {
       setAddFile(null);
       setAddStatus({ kind: 'err', text: error instanceof Error ? error.message : 'Could not read file' });
     }
+  };
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDragging(false);
+    void handleFilePick(event.dataTransfer.files?.[0] ?? null);
   };
 
   const handleSaveList = async () => {
@@ -207,11 +278,14 @@ export function ListsPanel({
         setAddStatus({ kind: 'err', text: 'No usable URLs found — paste links or pick a file first.' });
         return;
       }
-      const list = await saveList({ name: addName, urls: parsed.urls, source });
+      const list = await saveList({ name: addName, urls: parsed.urls, source, topics: addTopics });
       setAddName('');
       setAddText('');
       setAddFile(null);
       setAddFileParsed(null);
+      setAddTopics([]);
+      setTopicSearch('');
+      setCustomTopic('');
       if (fileInputRef.current) fileInputRef.current.value = '';
       await reloadLists();
       onListsChanged();
@@ -238,7 +312,7 @@ export function ListsPanel({
     try {
       const result = await onIndexList(
         list.urls,
-        { role: list.role, proto: list.proto, followLinks },
+        { role: list.role, proto: list.proto, followLinks, topics: list.topics },
         (done, total) => setIndexing((prev) => ({ ...prev, [list.id]: { done, total } })),
       );
       setIndexStatus({
@@ -392,15 +466,14 @@ export function ListsPanel({
   return (
     <div className="space-y-6">
       {/* ---------------- Add links ---------------- */}
-      <Card>
+      <Card className="overflow-hidden border-primary/30">
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2">
-            <Link2 className="h-4 w-4 text-primary" />
-            Add links
+            <Upload className="h-4 w-4 text-primary" />
+            Import &amp; Index
           </CardTitle>
           <CardDescription>
-            Paste a list of URLs or upload a file (.txt, .csv, .json, .md — any text with links in it).
-            Lists are saved on this device and indexed only when you press Index now.
+            Import your own URL dataset, preview and tag it, then queue it for indexing. Files stay on this device; nothing is published until crawling starts.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -415,58 +488,146 @@ export function ListsPanel({
             />
           </div>
 
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label="Drop a URL dataset here or choose a file"
+            onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') fileInputRef.current?.click();
+            }}
+            onDragEnter={(event) => { event.preventDefault(); setIsDragging(true); }}
+            onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsDragging(false);
+            }}
+            onDrop={handleDrop}
+            className={cn(
+              'cursor-pointer rounded-xl border-2 border-dashed px-5 py-7 text-center transition-colors',
+              isDragging ? 'border-primary bg-primary/10' : 'border-border bg-muted/20 hover:border-primary/60 hover:bg-muted/40',
+            )}
+          >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".txt,.csv,.json,.md,.tsv,text/*,application/json"
+              className="hidden"
+              onChange={(event) => void handleFilePick(event.target.files?.[0] ?? null)}
+            />
+            <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <Upload className="h-5 w-5" />
+            </div>
+            <p className="font-semibold">{isDragging ? 'Drop the dataset to import' : 'Drag & drop your URL dataset'}</p>
+            <p className="mt-1 text-sm text-muted-foreground">or tap to browse · TXT, CSV, JSON, Markdown, TSV · max 10 MB</p>
+            {addFile && (
+              <Badge variant="secondary" className="mt-3 gap-1">
+                <FileText className="h-3 w-3" /> {addFile.name}
+                <button
+                  type="button"
+                  className="ml-1 rounded hover:text-destructive"
+                  onClick={(event) => { event.stopPropagation(); void handleFilePick(null); }}
+                  aria-label="Remove file"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </Badge>
+            )}
+          </div>
+
           <div className="space-y-2">
-            <Label htmlFor="list-text">Paste links</Label>
+            <Label htmlFor="list-text">Or paste URLs / a link manifest</Label>
             <Textarea
               id="list-text"
-              placeholder={'https://example.com\nhttps://another.example/page\n# lines starting with # are skipped'}
+              placeholder={'https://0xprivacy.online\\nhttps://orbstr.ai\\nhttps://github.com/SIP-01\\n# lines starting with # are skipped'}
               value={addText}
-              onChange={(e) => {
-                setAddText(e.target.value);
+              onChange={(event) => {
+                setAddText(event.target.value);
+                setAddFile(null);
+                setAddFileParsed(null);
                 setAddStatus(null);
               }}
               rows={5}
               className="font-mono text-xs"
-              disabled={addFile !== null}
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".txt,.csv,.json,.md,.tsv,text/*"
-              className="hidden"
-              onChange={(e) => void handleFilePick(e.target.files?.[0] ?? null)}
-            />
-            <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
-              <Upload className="h-3.5 w-3.5 mr-1.5" />
-              Upload a file
-            </Button>
-            {addFile && (
-              <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                <FileText className="h-3.5 w-3.5" />
-                {addFile.name}
-                {addFileParsed && ` — ${addFileParsed.urls.toLocaleString()} URLs`}
-                <button
-                  type="button"
-                  className="text-muted-foreground hover:text-foreground"
-                  onClick={() => void handleFilePick(null)}
-                  aria-label="Remove file"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </span>
-            )}
-          </div>
-
-          {textPreview && addText.trim() && (
-            <p className="text-xs text-muted-foreground">
-              {textPreview.urls.length.toLocaleString()} URLs detected
-              {textPreview.invalid > 0 && ` · ${textPreview.invalid} invalid skipped`}
-              {textPreview.truncated && ' · truncated to 50,000'}
-            </p>
+          {importStats && (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-lg bg-muted/50 p-3">
+                <p className="text-2xl font-semibold tabular-nums">{importStats.urls.toLocaleString()}</p>
+                <p className="text-xs text-muted-foreground">Unique URLs</p>
+              </div>
+              <div className="rounded-lg bg-muted/50 p-3">
+                <p className="text-2xl font-semibold tabular-nums">{importStats.duplicates.toLocaleString()}</p>
+                <p className="text-xs text-muted-foreground">Duplicates</p>
+              </div>
+              <div className="rounded-lg bg-muted/50 p-3">
+                <p className="text-2xl font-semibold tabular-nums">{importStats.invalid.toLocaleString()}</p>
+                <p className="text-xs text-muted-foreground">Invalid URLs</p>
+              </div>
+              <div className="rounded-lg bg-muted/50 p-3">
+                <p className="text-2xl font-semibold tabular-nums">50k</p>
+                <p className="text-xs text-muted-foreground">Import limit</p>
+              </div>
+            </div>
           )}
+          {importStats?.truncated && (
+            <p className="text-xs text-chart-4">This dataset exceeded 50,000 URLs and was safely capped. Split larger datasets into multiple imports.</p>
+          )}
+          {importStats && importStats.preview.length > 0 && (
+            <div className="rounded-lg border bg-card p-3">
+              <p className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                <Globe className="h-3.5 w-3.5" /> Preview · first five normalized URLs
+              </p>
+              <div className="space-y-1">
+                {importStats.preview.map((url) => (
+                  <p key={url} className="truncate font-mono text-xs">{url}</p>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-3 rounded-lg border p-4">
+            <div className="flex items-center gap-2">
+              <Tags className="h-4 w-4 text-primary" />
+              <div>
+                <p className="text-sm font-semibold">Topic taxonomy</p>
+                <p className="text-xs text-muted-foreground">Apply dataset-level tags to every observation. Automatic page classification remains enabled.</p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {addTopics.map((topic) => (
+                <Badge key={topic} variant="default" className="gap-1">
+                  {topic}
+                  <button type="button" aria-label={'Remove ' + topic} onClick={() => setAddTopics((current) => current.filter((value) => value !== topic))}>
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              ))}
+              {addTopics.length === 0 && <span className="text-xs text-muted-foreground">No manual tags selected — automatic classification remains enabled.</span>}
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="relative min-w-0">
+                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                <Input value={topicSearch} onChange={(event) => setTopicSearch(event.target.value)} placeholder="Search canonical topics…" className="pl-9" />
+              </div>
+              <div className="flex min-w-0 gap-1">
+                <Input value={customTopic} onChange={(event) => setCustomTopic(event.target.value)} onKeyDown={handleCustomTopicKey} placeholder="Custom topic + Enter" />
+                <Button type="button" variant="outline" size="icon" aria-label="Add custom topic" disabled={!customTopic.trim() || addTopics.length >= 8} onClick={() => { addTopic(customTopic); setCustomTopic(''); }}>
+                  <Plus className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {topicSuggestions.map((topic) => (
+                <Button key={topic} type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={addTopics.length >= 8} onClick={() => addTopic(topic)}>
+                  + {topic}
+                </Button>
+              ))}
+              {topicSuggestions.length === 0 && <p className="text-xs text-muted-foreground">No matching suggestions. Add a custom SIP-01 topic tag.</p>}
+            </div>
+            <p className="text-xs text-muted-foreground">{addTopics.length}/8 manual tags · lowercase hyphenated values · SIP-01 searchable <code>t</code> tags</p>
+          </div>
 
           <div className="flex items-center gap-3">
             <Button
@@ -487,14 +648,30 @@ export function ListsPanel({
         <CardHeader>
           <CardTitle className="text-lg flex items-center gap-2">
             <Globe className="h-4 w-4 text-primary" />
-            Your lists
+            Your indexing library
           </CardTitle>
           <CardDescription>
-            Index a list to queue its URLs. The list IS the crawl plan — links are not followed
-            from its pages unless you enable it below.
+            Saved datasets stay in this browser. Filter by topic, sort by size or date, then queue one for indexing.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_180px]">
+            <Select value={listTopicFilter} onValueChange={setListTopicFilter}>
+              <SelectTrigger><SelectValue placeholder="Filter by topic" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All topics</SelectItem>
+                {availableTopicFilters.map((topic) => <SelectItem key={topic} value={topic}>{topic}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={listSortMode} onValueChange={(value) => setListSortMode(value as 'newest' | 'largest' | 'name')}>
+              <SelectTrigger><SelectValue placeholder="Sort datasets" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="newest">Newest first</SelectItem>
+                <SelectItem value="largest">Largest first</SelectItem>
+                <SelectItem value="name">Name A–Z</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Switch id="follow-links" checked={followLinks} onCheckedChange={setFollowLinks} />
@@ -508,11 +685,11 @@ export function ListsPanel({
             <div className="py-8 text-center text-muted-foreground">
               <Link2 className="h-10 w-10 mx-auto mb-3 opacity-20" />
               <p className="text-sm">No lists yet.</p>
-              <p className="text-xs mt-1">Paste links or upload a file above — your lists stay on this device.</p>
+              <p className="text-xs mt-1">Import a URL dataset above. Your lists stay on this device.</p>
             </div>
           ) : (
             <div className="space-y-3">
-              {lists.map((list) => {
+              {visibleLists.map((list) => {
                 const progress = indexing[list.id];
                 return (
                   <div key={list.id} className="rounded-lg border p-3 space-y-2">
@@ -536,6 +713,9 @@ export function ListsPanel({
                               {list.proto}
                             </Badge>
                           )}
+                          {(list.topics ?? []).map((topic) => (
+                            <Badge key={topic} variant="secondary" className="text-xs">{topic}</Badge>
+                          ))}
                           <span className="text-xs text-muted-foreground">
                             {new Date(list.createdAt).toLocaleDateString()}
                           </span>
