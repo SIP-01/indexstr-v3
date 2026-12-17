@@ -130,6 +130,10 @@ const TOPIC_LEXICON: ReadonlyArray<[string, string[]]> = [
   ['religion', ['religion', 'christianity', 'islam', 'buddhism', 'theology']],
 ];
 
+/** Canonical topic IDs exposed to UI pickers; aliases remain internal. */
+export const TOPIC_VOCABULARY: readonly string[] = TOPIC_LEXICON.map(([topic]) => topic);
+
+
 interface TopicHit {
   score: number;
   evidence: number;

@@ -322,7 +322,7 @@ export function useCrawler() {
   const indexList = useCallback(
     async (
       urls: string[],
-      opts: { role?: string; proto?: string; followLinks?: boolean } = {},
+      opts: { role?: string; proto?: string; followLinks?: boolean; topics?: string[] } = {},
       onProgress?: (done: number, total: number) => void,
     ): Promise<{ added: number; refused: number }> => {
       const node = nodeRef.current;
@@ -338,6 +338,7 @@ export function useCrawler() {
           followLinks: opts.followLinks ?? false,
           ...(opts.role ? { role: opts.role } : {}),
           ...(opts.proto ? { proto: opts.proto } : {}),
+          ...(opts.topics?.length ? { topics: opts.topics } : {}),
         });
         added += result.admitted;
         refused += result.rejected;
