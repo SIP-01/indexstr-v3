@@ -259,7 +259,7 @@ export function parseUrlList(text: string): {
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#') || trimmed.includes(' ')) continue;
-    if (trimmed.includes('.') && !BARE_HOST_RE.test(trimmed) && !URL_RE.test(trimmed)) invalid++;
+    if (trimmed.includes('.') && !trimmed.includes(',') && !trimmed.includes(';') && !trimmed.includes('\t') && !BARE_HOST_RE.test(trimmed) && !URL_RE.test(trimmed)) invalid++;
     URL_RE.lastIndex = 0;
   }
 
