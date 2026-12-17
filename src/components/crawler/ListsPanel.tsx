@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   Ban,
   CheckCircle2,
+  Database,
   FileText,
   Globe,
   KeyRound,
