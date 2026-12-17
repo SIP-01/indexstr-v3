@@ -225,7 +225,7 @@ export function parseUrlList(text: string): {
       let candidate = cell.trim().replace(/^["']|["']$/g, '');
       const markdown = candidate.match(/^\[[^\]]+\]\(([^)]+)\)$/);
       if (markdown?.[1]) candidate = markdown[1];
-      candidate = candidate.replace(/[.,;:!?)\]}>'"\`]+$/g, '');
+      candidate = candidate.replace(/[.,;:!?)\]}>'"`]+$/g, '');
       if (BARE_HOST_RE.test(candidate)) candidates.push('https://' + candidate);
     }
   }
@@ -237,7 +237,7 @@ export function parseUrlList(text: string): {
   let truncated = false;
 
   for (const raw of candidates) {
-    const candidate = raw.trim().replace(/[.,;:!?)\]}>'"\`]+$/g, '');
+    const candidate = raw.trim().replace(/[.,;:!?)\]}>'"`]+$/g, '');
     const normalized = normalizeIndexUrl(candidate);
     if (!normalized) {
       if (/^https?:\/\//i.test(candidate)) invalid++;
