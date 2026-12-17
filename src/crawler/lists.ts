@@ -29,6 +29,8 @@ export interface LinkList {
   createdAt: number;
   updatedAt: number;
   source: 'paste' | 'file';
+  /** Optional normalized dataset-level SIP-01 topic tags. */
+  topics?: string[];
   /** When set, jobs from this list are indexed with these capability tags. */
   role?: string;
   proto?: string;
@@ -113,6 +115,7 @@ export async function saveList(input: {
   source: 'paste' | 'file';
   role?: string;
   proto?: string;
+  topics?: string[];
 }): Promise<LinkList> {
   const database = await getDB();
   const now = Date.now();
@@ -125,6 +128,7 @@ export async function saveList(input: {
     source: input.source,
     ...(input.role ? { role: input.role } : {}),
     ...(input.proto ? { proto: input.proto } : {}),
+    ...(input.topics?.length ? { topics: normalizeTopicTags(input.topics) } : {}),
   };
   await database.put('lists', list);
   cache = [list, ...(cache ?? [])];
@@ -181,6 +185,18 @@ const URL_RE = /https?:\/\/[^\s<>"'`)\]}]+/gi;
 const BARE_HOST_RE =
   /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+(?:\/\S*)?$/i;
 
+/** Normalize custom and suggested tags to the SIP-01 §6 topic format. */
+export function normalizeTopicTags(values: readonly string[]): string[] {
+  const topics: string[] = [];
+  for (const value of values) {
+    const topic = value.toLowerCase().trim().replace(/\\s+/g, '-');
+    if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(topic) || topics.includes(topic)) continue;
+    topics.push(topic);
+    if (topics.length === 8) break;
+  }
+  return topics;
+}
+
 /**
  * Extract URLs from arbitrary pasted text or file content — one URL per
  * line, CSV cells, JSON strings, markdown links: all work, because we scan
@@ -191,11 +207,13 @@ const BARE_HOST_RE =
 export function parseUrlList(text: string): {
   urls: string[];
   invalid: number;
+  duplicates: number;
   truncated: boolean;
 } {
   const seen = new Set<string>();
   const urls: string[] = [];
   let invalid = 0;
+  let duplicates = 0;
 
   const add = (raw: string): void => {
     const cleaned = raw
@@ -211,6 +229,8 @@ export function parseUrlList(text: string): {
     if (!seen.has(normalized)) {
       seen.add(normalized);
       urls.push(normalized);
+    } else {
+      duplicates++;
     }
   };
 
@@ -238,6 +258,7 @@ export function parseUrlList(text: string): {
   return {
     urls: truncated ? urls.slice(0, MAX_LIST_URLS) : urls,
     invalid,
+    duplicates,
     truncated,
   };
 }
