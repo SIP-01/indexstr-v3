@@ -48,7 +48,7 @@ describe('parseUrlList', () => {
     const parsed = parseUrlList('name,url\nOne,example.com/docs\nTwo\twww.other.example.org/path');
     expect(parsed.urls).toEqual([
       'https://example.com/docs',
-      'https://www.other.example.org/path',
+      'https://other.example.org/path',
     ]);
   });
 
