@@ -317,6 +317,7 @@ export class Engine {
       /** Capability-discovery tags (spec v1.3 §9.2) — service submissions. */
       role?: string;
       proto?: string;
+      topics?: string[];
     },
   ): Promise<'queued' | 'duplicate' | 'rejected'> {
     const normalized = normalizeIndexUrl(rawUrl);
@@ -370,6 +371,7 @@ export class Engine {
       shard: urlShard(normalized),
       ...(opts.role ? { role: opts.role } : {}),
       ...(opts.proto ? { proto: opts.proto } : {}),
+      ...(opts.topics?.length ? { topics: normalizeJobTopics(opts.topics) } : {}),
     });
     this.wake(); // event-driven dispatch: idle/blocked slots re-pick now
     return 'queued';
@@ -474,7 +476,7 @@ export class Engine {
    */
   async seed(
     urls: string[],
-    opts?: { priority?: number; followLinks?: boolean; role?: string; proto?: string },
+    opts?: { priority?: number; followLinks?: boolean; role?: string; proto?: string; topics?: string[] },
   ): Promise<{ admitted: number; rejected: number }> {
     let admitted = 0;
     let rejected = 0;
@@ -485,6 +487,7 @@ export class Engine {
         applyTraps: false, // seeds are human-directed; traps apply to discovery
         ...(opts?.role ? { role: opts.role } : {}),
         ...(opts?.proto ? { proto: opts.proto } : {}),
+        ...(opts?.topics?.length ? { topics: opts.topics } : {}),
       });
       if (result === 'queued') admitted++;
       else rejected++;
@@ -1039,6 +1042,7 @@ export class Engine {
       nextAttempt: freshness.recrawlDue,
       ...(job.role ? { role: job.role } : {}),
       ...(job.proto ? { proto: job.proto } : {}),
+      ...(job.topics?.length ? { topics: job.topics } : {}),
     });
 
     this.stats.pagesIndexed++;
@@ -1113,7 +1117,7 @@ export class Engine {
 
   /** Build → sign → publish one observation; outbox on zero acks. */
   private async publishObservation(
-    job: { url: string; role?: string; proto?: string },
+    job: { url: string; role?: string; proto?: string; topics?: string[] },
     parsed: ParsedPage,
     topics: string[],
     docType?: string,
@@ -1143,7 +1147,7 @@ export class Engine {
         platform === 'github' || platform === 'gitlab'
           ? 'repository'
           : (docType ?? 'page'),
-      tags: topics,
+      tags: [...new Set([...(job.topics ?? []), ...topics])].slice(0, 8),
     });
     if (result) {
       // stats.published counts only relay-ACKED events.
