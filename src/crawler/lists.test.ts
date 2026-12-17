@@ -68,6 +68,7 @@ describe('parseUrlList', () => {
       ['https://Dup.Example.com/', 'https://dup.example.com/#fragment', 'https://dup.example.com/'].join('\n'),
     );
     expect(parsed.urls).toHaveLength(1);
+    expect(parsed.duplicates).toBe(2);
   });
 
   it('strips trailing punctuation from pasted links', () => {
