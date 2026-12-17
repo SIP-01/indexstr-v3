@@ -73,6 +73,18 @@ const DISCOVERY_DOMAIN_CAP = 500;
 const OUTBOX_FLUSH_INTERVAL_MS = 5 * 60 * 1000;
 /** Default network-intake poll interval. */
 const DEFAULT_INTAKE_INTERVAL_MS = 120_000;
+
+/** Keep imported topic tags bounded and SIP-01-safe at the core boundary. */
+function normalizeJobTopics(values: readonly string[]): string[] {
+  const topics: string[] = [];
+  for (const value of values) {
+    const topic = value.toLowerCase().trim().replace(/\s+/g, '-');
+    if (!/^[a-z0-9][a-z0-9-]{0,99}$/.test(topic) || topics.includes(topic)) continue;
+    topics.push(topic);
+    if (topics.length === 8) break;
+  }
+  return topics;
+}
 /** Max RE-attempts for transient failures (permanent failures: 0). */
 const MAX_TRANSIENT_RETRIES = 3;
 /** How often storage maintenance runs (crawled eviction + negative-cache
