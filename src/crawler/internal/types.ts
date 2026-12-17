@@ -19,6 +19,8 @@ export interface CrawlJob {
    * User link lists / network-intake URLs use this.
    */
   followLinks?: boolean;
+  /** User-selected SIP-01 topic tags from an imported dataset. */
+  topics?: string[];
   /** Capability-discovery tags (spec v1.3 §9.2) carried from a service
    *  submission — observations of this URL are emitted with them. */
   role?: string;
